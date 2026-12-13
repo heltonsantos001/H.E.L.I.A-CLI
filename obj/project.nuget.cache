@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "dgSpecHash": "/UU6rGdFML4=",
+  "success": true,
+  "projectFilePath": "/root/helton-agent/src/HeltonAgent/HeltonAgent.csproj",
+  "expectedPackageFiles": [
+    "/root/.nuget/packages/microsoft.data.sqlite/11.0.1/microsoft.data.sqlite.11.0.1.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.data.sqlite.core/11.0.1/microsoft.data.sqlite.core.11.0.1.nupkg.sha512",
+    "/root/.nuget/packages/sqlite/3.53.4/sqlite.3.53.4.nupkg.sha512",
+    "/root/.nuget/packages/sqlitepclraw.bundle_e_sqlite3/3.0.5/sqlitepclraw.bundle_e_sqlite3.3.0.5.nupkg.sha512",
+    "/root/.nuget/packages/sqlitepclraw.config.e_sqlite3/3.0.5/sqlitepclraw.config.e_sqlite3.3.0.5.nupkg.sha512",
+    "/root/.nuget/packages/sqlitepclraw.core/3.0.5/sqlitepclraw.core.3.0.5.nupkg.sha512",
+    "/root/.nuget/packages/sqlitepclraw.provider.e_sqlite3/3.0.5/sqlitepclraw.provider.e_sqlite3.3.0.5.nupkg.sha512"
+  ],
+  "logs": []
+}
