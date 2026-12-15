@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using HeltonAgent.Core.Workspace;
 
 namespace HeltonAgent.UI;
@@ -12,28 +13,108 @@ public static class HeliaUI
     private const string Green = "\u001b[38;5;114m";
     private const string Red = "\u001b[38;5;203m";
 
+    private static string[] RenderMascot()
+    {
+        string imagePath = Path.Combine(
+            AppContext.BaseDirectory,
+            "Assets",
+            "helia-octopus.png"
+        );
+
+        if (!File.Exists(imagePath))
+            imagePath = Path.Combine(
+                Environment.CurrentDirectory,
+                "UI",
+                "Assets",
+                "helia-octopus.png"
+            );
+
+        if (!File.Exists(imagePath))
+            return Array.Empty<string>();
+
+        try
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "chafa",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                CreateNoWindow = true
+            };
+
+            startInfo.ArgumentList.Add("--size=30x16");
+            startInfo.ArgumentList.Add("--colors=full");
+            startInfo.ArgumentList.Add("--symbols=half");
+            startInfo.ArgumentList.Add(imagePath);
+
+            using var process = Process.Start(startInfo);
+
+            if (process is null)
+                return Array.Empty<string>();
+
+            string output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+
+            if (process.ExitCode != 0)
+                return Array.Empty<string>();
+
+            return output
+                .Replace("\r", "")
+                .Split('\n')
+                .Where(line => !string.IsNullOrWhiteSpace(line))
+                .ToArray();
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
     public static void ShowHeader(
         WorkspaceManager workspace,
         int? conversationId = null)
     {
         Console.Clear();
-
         Console.WriteLine();
 
-        Console.ForegroundColor = ConsoleColor.Cyan;
-        Console.WriteLine("  ██╗  ██╗███████╗██╗     ██╗ █████╗ ");
-        Console.WriteLine("  ██║  ██║██╔════╝██║     ██║██╔══██╗");
-        Console.WriteLine("  ███████║█████╗  ██║     ██║███████║");
-        Console.WriteLine("  ██╔══██║██╔══╝  ██║     ██║██╔══██║");
-        Console.WriteLine("  ██║  ██║███████╗███████╗██║██║  ██║");
-        Console.WriteLine("  ╚═╝  ╚═╝╚══════╝╚══════╝╚═╝╚═╝  ╚═╝");
-        Console.ResetColor();
+        string[] mascot = RenderMascot();
 
-        Console.WriteLine();
-        Console.WriteLine($"  {Purple}H.E.L.I.A.{Reset}  {Gray}AI CODING AGENT  •  v0.2.0{Reset}");
+        string[] brand =
+        {
+            "",
+            $"  {Purple}\u001b[1mH.E.L.I.A.{Reset}",
+            "",
+            $"  {Cyan}HUMAN ENHANCED LOGIC{Reset}",
+            $"  {Cyan}& INTELLIGENT ASSISTANT{Reset}",
+            "",
+            $"  {Gray}AI CODING AGENT{Reset}",
+            $"  {Purple}v0.2.0{Reset}"
+        };
+
+        if (mascot.Length > 0)
+        {
+            int totalLines = Math.Max(mascot.Length, brand.Length);
+
+            for (int i = 0; i < totalLines; i++)
+            {
+                string left = i < mascot.Length ? mascot[i] : "";
+                string right = i < brand.Length ? brand[i] : "";
+
+                Console.Write("  ");
+                Console.Write(left);
+                Console.Write("   ");
+                Console.WriteLine(right);
+            }
+        }
+        else
+        {
+            foreach (string line in brand)
+                Console.WriteLine(line);
+        }
         Console.WriteLine();
 
         Console.WriteLine($"  {Gray}Workspace{Reset}  {White}{workspace.RootPath}{Reset}");
+
         if (conversationId.HasValue)
             ShowConversationInfo(conversationId.Value);
         else

@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("HeltonAgent")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5194735217971847802cd8e2138d0d4f279cdc82")]
 [assembly: System.Reflection.AssemblyProductAttribute("HeltonAgent")]
 [assembly: System.Reflection.AssemblyTitleAttribute("HeltonAgent")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

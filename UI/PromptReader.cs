@@ -31,9 +31,13 @@ public sealed class PromptReader : IDisposable
 
     public string ReadLine()
     {
+        interfaceDrawn = false;
+
         string input = "";
         int selected = 0;
 
+        Console.WriteLine();
+        Console.Write($"{Gray}{ModelInfo}{Reset}");
         Console.WriteLine();
         Console.Write($"{Gray}{new string('─', Math.Max(20, Console.WindowWidth - 1))}{Reset}");
         Console.WriteLine();
@@ -285,8 +289,6 @@ public sealed class PromptReader : IDisposable
             );
 
             Console.WriteLine();
-            Console.Write($"{Gray}{ModelInfo}{Reset}");
-
             renderedLines++;
         }
 

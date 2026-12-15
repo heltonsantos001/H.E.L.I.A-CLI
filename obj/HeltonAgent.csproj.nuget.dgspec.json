@@ -48,6 +48,10 @@
             "Microsoft.Data.Sqlite": {
               "target": "Package",
               "version": "[11.0.1, )"
+            },
+            "Spectre.Console": {
+              "target": "Package",
+              "version": "[0.57.2, )"
             }
           },
           "imports": [

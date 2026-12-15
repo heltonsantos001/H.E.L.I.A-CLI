@@ -194,8 +194,9 @@ public class AgentLoop
                     }).ToList()
             });
 
-            foreach (ToolCall call in response.ToolCalls)
+            for (int callIndex = 0; callIndex < response.ToolCalls.Count; callIndex++)
             {
+                ToolCall call = response.ToolCalls[callIndex];
                 bool isMutation = IsMutationTool(call.Name);
 
                 if (isMutation)
@@ -212,14 +213,8 @@ public class AgentLoop
                     result = $"Erro ao executar ferramenta: {ex.Message}";
                 }
 
-                // Não executa outras ferramentas do mesmo lote após uma mutação.
-                if (isMutation)
-                {
-                    if (_fileTools.PermissionWasDenied)
-                        return "Operação cancelada: autorização negada. Nenhuma alteração foi realizada.";
-
-                    return result;
-                }
+                if (isMutation && _fileTools.PermissionWasDenied)
+                    return "Operação cancelada: autorização negada. Nenhuma alteração foi realizada.";
 
                 messages.Add(new ChatMessage
                 {
@@ -227,6 +222,27 @@ public class AgentLoop
                     ToolCallId = call.Id,
                     Content = result
                 });
+
+                // Após uma mutação, devolve o resultado ao modelo antes
+                // de permitir que ele decida a próxima operação.
+                if (isMutation)
+                {
+                    // Informa ao modelo que as demais chamadas deste lote
+                    // não foram executadas.
+                    for (int remaining = callIndex + 1;
+                         remaining < response.ToolCalls.Count;
+                         remaining++)
+                    {
+                        messages.Add(new ChatMessage
+                        {
+                            Role = "tool",
+                            ToolCallId = response.ToolCalls[remaining].Id,
+                            Content = "Operação não executada. O agente deverá reavaliar e solicitar novamente se necessário."
+                        });
+                    }
+
+                    break;
+                }
             }
         }
 
@@ -314,8 +330,8 @@ public class AgentLoop
                 return _fileTools.CreateFile(
                     GetString(args, "path"),
                     GetString(args, "content"))
-                    ? "Arquivo criado com sucesso."
-                    : "Criação do arquivo não realizada.";
+                    ? $"Arquivo '{GetString(args, "path")}' criado e verificado no disco."
+                    : $"Criação do arquivo '{GetString(args, "path")}' não realizada.";
 
             case "read_file":
                 return _fileTools.ReadFile(
@@ -325,35 +341,35 @@ public class AgentLoop
                 return _fileTools.EditFile(
                     GetString(args, "path"),
                     GetString(args, "content"))
-                    ? "Arquivo modificado com sucesso."
-                    : "Modificação não realizada.";
+                    ? $"Arquivo '{GetString(args, "path")}' modificado e verificado no disco."
+                    : $"Modificação do arquivo '{GetString(args, "path")}' não realizada.";
 
             case "delete_file":
                 return _fileTools.DeleteFile(
                     GetString(args, "path"))
-                    ? "Arquivo excluído com sucesso."
-                    : "Exclusão não realizada.";
+                    ? $"Arquivo '{GetString(args, "path")}' excluído e ausência verificada no disco."
+                    : $"Exclusão do arquivo '{GetString(args, "path")}' não realizada.";
 
             case "rename_file":
                 return _fileTools.RenameFile(
                     GetString(args, "path"),
                     GetString(args, "new_name"))
-                    ? "Arquivo renomeado com sucesso."
-                    : "Renomeação não realizada.";
+                    ? $"Arquivo renomeado de '{GetString(args, "path")}' para '{GetString(args, "new_name")}'."
+                    : $"Renomeação do arquivo '{GetString(args, "path")}' não realizada.";
 
             case "copy_file":
                 return _fileTools.CopyFile(
                     GetString(args, "source_path"),
                     GetString(args, "destination_path"))
-                    ? "Arquivo copiado com sucesso."
-                    : "Cópia não realizada.";
+                    ? $"Arquivo copiado de '{GetString(args, "source_path")}' para '{GetString(args, "destination_path")}'."
+                    : $"Cópia de '{GetString(args, "source_path")}' não realizada.";
 
             case "move_file":
                 return _fileTools.MoveFile(
                     GetString(args, "source_path"),
                     GetString(args, "destination_path"))
-                    ? "Arquivo movido com sucesso."
-                    : "Movimentação não realizada.";
+                    ? $"Arquivo movido de '{GetString(args, "source_path")}' para '{GetString(args, "destination_path")}'."
+                    : $"Movimentação de '{GetString(args, "source_path")}' não realizada.";
 
             case "file_exists":
                 return _fileTools.FileExists(
