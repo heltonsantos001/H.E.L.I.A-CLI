@@ -132,18 +132,18 @@ public static class HeliaUI
     public static void ShowUserMessage(string message)
     {
         Console.WriteLine();
-        Console.WriteLine($"  {Cyan}VOCÊ{Reset}");
-        Console.WriteLine($"  {White}{message}{Reset}");
+        Console.WriteLine($"  {Purple}VOCÊ{Reset}");
+        Console.WriteLine($"  {Purple}{message}{Reset}");
         Console.WriteLine();
     }
 
     public static void ShowAssistantMessage(string message)
     {
         Console.WriteLine();
-        Console.WriteLine($"  {Purple}H.E.L.I.A.{Reset}");
+        Console.WriteLine($"  {White}H.E.L.I.A.{Reset}");
         Console.WriteLine();
 
-        Console.WriteLine($"{Purple}{message}{Reset}");
+        Console.WriteLine($"{White}{message}{Reset}");
 
         Console.WriteLine();
     }

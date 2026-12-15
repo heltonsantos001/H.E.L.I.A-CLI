@@ -314,4 +314,235 @@ public sealed class AiProviderRepository
 
         await transaction.CommitAsync();
     }
+
+    public async Task<List<AiModelRecord>> GetRoutableModelsAsync()
+    {
+        var models = await GetModelsAsync();
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+
+        foreach (var model in models)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT OR IGNORE INTO AiModelRoutes
+                    (ModelId, Enabled, Priority, IsFree)
+                VALUES ($id, 0, 100, 0);
+                """;
+            command.Parameters.AddWithValue("$id", model.Id);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        return models;
+    }
+
+    public async Task SetModelRouteAsync(
+        int modelId,
+        bool enabled,
+        int priority,
+        bool isFree)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO AiModelRoutes
+                (ModelId, Enabled, Priority, IsFree)
+            SELECT Id, $enabled, $priority, $free
+            FROM AiModels
+            WHERE Id = $id
+            ON CONFLICT(ModelId) DO UPDATE SET
+                Enabled = excluded.Enabled,
+                Priority = excluded.Priority,
+                IsFree = excluded.IsFree;
+            """;
+
+        command.Parameters.AddWithValue("$id", modelId);
+        command.Parameters.AddWithValue("$enabled", enabled ? 1 : 0);
+        command.Parameters.AddWithValue("$priority", priority);
+        command.Parameters.AddWithValue("$free", isFree ? 1 : 0);
+
+        if (await command.ExecuteNonQueryAsync() == 0)
+            throw new InvalidOperationException("Modelo não encontrado.");
+    }
+
+    public async Task<List<AiModelRecord>> GetEnabledRoutesAsync()
+    {
+        var models = new List<AiModelRecord>();
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT
+                m.Id, m.ProviderId, m.ModelName, m.DisplayName,
+                p.Name, p.ProviderType, p.BaseUrl
+            FROM AiModelRoutes r
+            INNER JOIN AiModels m ON m.Id = r.ModelId
+            INNER JOIN AiProviders p ON p.Id = m.ProviderId
+            WHERE r.Enabled = 1
+            ORDER BY r.IsFree DESC, r.Priority ASC, m.Id ASC;
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+
+        while (await reader.ReadAsync())
+        {
+            models.Add(new AiModelRecord
+            {
+                Id = reader.GetInt32(0),
+                ProviderId = reader.GetInt32(1),
+                ModelName = reader.GetString(2),
+                DisplayName = reader.GetString(3),
+                ProviderName = reader.GetString(4),
+                ProviderType = reader.GetString(5),
+                BaseUrl = reader.GetString(6)
+            });
+        }
+
+        return models;
+    }
+
+    public async Task<List<(AiModelRecord Model, bool Enabled, int Priority, bool IsFree)>> GetModelRoutesAsync()
+    {
+        await GetRoutableModelsAsync();
+
+        var routes = new List<(AiModelRecord, bool, int, bool)>();
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT
+                m.Id, m.ProviderId, m.ModelName, m.DisplayName,
+                p.Name, p.ProviderType, p.BaseUrl,
+                r.Enabled, r.Priority, r.IsFree
+            FROM AiModelRoutes r
+            INNER JOIN AiModels m ON m.Id = r.ModelId
+            INNER JOIN AiProviders p ON p.Id = m.ProviderId
+            ORDER BY r.Priority ASC, m.Id ASC;
+            """;
+
+        await using var reader = await command.ExecuteReaderAsync();
+
+        while (await reader.ReadAsync())
+        {
+            var model = new AiModelRecord
+            {
+                Id = reader.GetInt32(0),
+                ProviderId = reader.GetInt32(1),
+                ModelName = reader.GetString(2),
+                DisplayName = reader.GetString(3),
+                ProviderName = reader.GetString(4),
+                ProviderType = reader.GetString(5),
+                BaseUrl = reader.GetString(6)
+            };
+
+            routes.Add((
+                model,
+                reader.GetInt32(7) == 1,
+                reader.GetInt32(8),
+                reader.GetInt32(9) == 1
+            ));
+        }
+
+        return routes;
+    }
+
+    public async Task<string> GetRoutingStrategyAsync()
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT SettingValue
+            FROM AiSettings
+            WHERE SettingKey = 'RoutingStrategy';
+            """;
+
+        var result = await command.ExecuteScalarAsync();
+
+        return result?.ToString() ?? "active";
+    }
+
+    public async Task SetRoutingStrategyAsync(string strategy)
+    {
+        if (strategy is not ("active" or "free" or "priority"))
+            throw new ArgumentException("Estratégia de roteamento inválida.");
+
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO AiSettings (SettingKey, SettingValue)
+            VALUES ('RoutingStrategy', $strategy)
+            ON CONFLICT(SettingKey)
+            DO UPDATE SET SettingValue = excluded.SettingValue;
+            """;
+
+        command.Parameters.AddWithValue("$strategy", strategy);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public async Task<bool> IsModelFreeAsync(int modelId)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT IsFree
+            FROM AiModelRoutes
+            WHERE ModelId = $id;
+            """;
+        command.Parameters.AddWithValue("$id", modelId);
+
+        var result = await command.ExecuteScalarAsync();
+        return result != null && Convert.ToInt32(result) == 1;
+    }
+
+
+    public async Task SetLastUsedModelAsync(int modelId)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO AiSettings (SettingKey, SettingValue)
+            VALUES ('LastUsedModelId', $id)
+            ON CONFLICT(SettingKey)
+            DO UPDATE SET SettingValue = excluded.SettingValue;
+            """;
+
+        command.Parameters.AddWithValue("$id", modelId);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public async Task<int?> GetLastUsedModelIdAsync()
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT SettingValue
+            FROM AiSettings
+            WHERE SettingKey = 'LastUsedModelId';
+            """;
+
+        var result = await command.ExecuteScalarAsync();
+
+        if (result is null || result == DBNull.Value)
+            return null;
+
+        return int.TryParse(result.ToString(), out int id) ? id : null;
+    }
+
 }

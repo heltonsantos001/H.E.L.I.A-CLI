@@ -30,8 +30,6 @@ public class FileTools
         if (Directory.Exists(fullPath))
             return false;
 
-        Console.WriteLine($"\nCriar pasta: {path}");
-
         if (!_permissions.RequestPermission("Criar pasta", new[] { path }))
             return false;
 
@@ -59,10 +57,10 @@ public class FileTools
             return false;
         }
 
-        Console.WriteLine($"\nCriar arquivo: {path}");
-        ShowAddedContent(content);
+        var preview = new List<string> { "CONTEÚDO QUE SERÁ CRIADO" };
+        preview.AddRange(content.Replace("\r", "").Split("\n").Select(line => "+ " + line));
 
-        if (!_permissions.RequestPermission("Criar arquivo", new[] { path }))
+        if (!_permissions.RequestPermission("Criar arquivo", new[] { path }, preview))
             return false;
 
         File.WriteAllText(fullPath, content);
@@ -106,10 +104,9 @@ public class FileTools
             return false;
         }
 
-        Console.WriteLine($"\nAlterar arquivo: {path}");
-        ShowDiff(oldContent, content);
+        var preview = BuildDiffPreview(oldContent, content);
 
-        if (!_permissions.RequestPermission("Editar arquivo", new[] { path }))
+        if (!_permissions.RequestPermission("Editar arquivo", new[] { path }, preview))
             return false;
 
         File.WriteAllText(fullPath, content);
@@ -126,14 +123,14 @@ public class FileTools
         if (!File.Exists(fullPath))
             return false;
 
-        Console.WriteLine($"\nExcluir arquivo: {path}");
+        var preview = new List<string> { "CONTEÚDO QUE SERÁ REMOVIDO" };
 
         if (new FileInfo(fullPath).Length <= MaxFileSize)
-            ShowRemovedContent(File.ReadAllText(fullPath));
+            preview.AddRange(File.ReadAllText(fullPath).Replace("\r", "").Split("\n").Select(line => "- " + line));
         else
-            Console.WriteLine("Arquivo grande: o conteúdo não será exibido.");
+            preview.Add("Arquivo grande: o conteúdo não será exibido.");
 
-        if (!_permissions.RequestPermission("Excluir arquivo", new[] { path }))
+        if (!_permissions.RequestPermission("Excluir arquivo", new[] { path }, preview))
             return false;
 
         File.Delete(fullPath);
@@ -363,20 +360,31 @@ public class FileTools
             $"Extensão: {info.Extension}";
     }
 
-    private static void ShowAddedContent(string content)
+    private static List<string> BuildDiffPreview(string oldContent, string newContent)
     {
-        Console.WriteLine("\nConteúdo que será criado:");
+        var preview = new List<string> { "ALTERAÇÕES PROPOSTAS" };
 
-        foreach (string line in content.Split('\n'))
-            WriteColored("+ " + line.TrimEnd('\r'), ConsoleColor.Green);
-    }
+        string[] oldLines = oldContent.Replace("\r", "").Split('\n');
+        string[] newLines = newContent.Replace("\r", "").Split('\n');
 
-    private static void ShowRemovedContent(string content)
-    {
-        Console.WriteLine("\nConteúdo que será removido:");
+        int common = Math.Min(oldLines.Length, newLines.Length);
 
-        foreach (string line in content.Split('\n'))
-            WriteColored("- " + line.TrimEnd('\r'), ConsoleColor.Red);
+        for (int i = 0; i < common; i++)
+        {
+            if (oldLines[i] != newLines[i])
+            {
+                preview.Add("- " + oldLines[i]);
+                preview.Add("+ " + newLines[i]);
+            }
+        }
+
+        for (int i = common; i < oldLines.Length; i++)
+            preview.Add("- " + oldLines[i]);
+
+        for (int i = common; i < newLines.Length; i++)
+            preview.Add("+ " + newLines[i]);
+
+        return preview;
     }
 
     private static void ShowDiff(string oldContent, string newContent)

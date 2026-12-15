@@ -18,6 +18,9 @@ public sealed class ChatMessage
     [JsonPropertyName("tool_calls")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<AssistantToolCall>? ToolCalls { get; set; }
+
+    [JsonIgnore]
+    public string? ProviderData { get; set; }
 }
 
 public sealed class AssistantToolCall
@@ -59,4 +62,5 @@ public sealed class ChatResponse
 {
     public string Content { get; set; } = "";
     public List<ToolCall> ToolCalls { get; set; } = new();
+    public string? ProviderData { get; set; }
 }

@@ -2,6 +2,8 @@ using System.Text.Json;
 using HeltonAgent.AI;
 using HeltonAgent.Core.Tools;
 using HeltonAgent.Core.Project;
+using HeltonAgent.Core.Security;
+using HeltonAgent.Core.Validation;
 using HeltonAgent.Data.Repositories;
 using HeltonAgent.UI;
 
@@ -14,21 +16,23 @@ public class AgentLoop
     private readonly DirectoryTools _directoryTools;
     private readonly TerminalTools _terminalTools;
     private readonly ProjectDetector _projectDetector;
+    private readonly PermissionManager _permissionManager;
 
-    private const int MaxIterations = 10;
 
     public AgentLoop(
         IAiProvider ai,
         FileTools fileTools,
         DirectoryTools directoryTools,
         TerminalTools terminalTools,
-        ProjectDetector projectDetector)
+        ProjectDetector projectDetector,
+        PermissionManager permissionManager)
     {
         _ai = ai;
         _fileTools = fileTools;
         _directoryTools = directoryTools;
         _terminalTools = terminalTools;
         _projectDetector = projectDetector;
+        _permissionManager = permissionManager;
     }
 
     public async Task<string> RunAsync(
@@ -159,14 +163,49 @@ public class AgentLoop
 
             DefineTool("analyze_project",
                 "Analisa a estrutura do projeto autorizado e lista seus arquivos. Não modifica nada.",
-                new { })
+                new { }),
+
+            DefineTool("submit_plan",
+                "Apresenta um plano estruturado para aprovação humana. Deve ser chamada antes de qualquer alteração.",
+                new
+                {
+                    objective = StringProperty("Objetivo da tarefa."),
+                    project_context = StringProperty("Contexto técnico identificado no projeto."),
+                    implementation_steps = new
+                    {
+                        type = "array",
+                        items = new { type = "string" }
+                    },
+                    verification_steps = new
+                    {
+                        type = "array",
+                        items = new { type = "string" }
+                    },
+                    test_steps = new
+                    {
+                        type = "array",
+                        items = new { type = "string" }
+                    },
+                    completion_criteria = new
+                    {
+                        type = "array",
+                        items = new { type = "string" }
+                    },
+                    test_strategy = StringProperty("Estratégia de testes ou justificativa para não executar testes.")
+                },
+                "objective", "project_context", "implementation_steps",
+                "verification_steps", "test_steps", "completion_criteria",
+                "test_strategy")
         };
 
-        for (int iteration = 0; iteration < MaxIterations; iteration++)
+        bool planApproved = false;
+
+        while (true)
         {
             ChatResponse response;
 
-            using (new ThinkingIndicator("Analisando solicitação"))
+            using (new ThinkingIndicator(
+                "Analisando solicitação"))
             {
                 response = await _ai.ChatWithToolsAsync(
                     messages,
@@ -181,6 +220,7 @@ public class AgentLoop
             {
                 Role = "assistant",
                 Content = response.Content,
+                ProviderData = response.ProviderData,
                 ToolCalls = response.ToolCalls.Select(call =>
                     new AssistantToolCall
                     {
@@ -197,16 +237,115 @@ public class AgentLoop
             for (int callIndex = 0; callIndex < response.ToolCalls.Count; callIndex++)
             {
                 ToolCall call = response.ToolCalls[callIndex];
+
+                if (call.Name == "submit_plan")
+                {
+                    if (planApproved)
+                        return "Um plano já foi aprovado nesta solicitação. Não é necessário submetê-lo novamente.";
+
+                    ProjectPlan? plan;
+
+                    try
+                    {
+                        plan = JsonSerializer.Deserialize<ProjectPlan>(
+                            call.Arguments.GetRawText(),
+                            new JsonSerializerOptions
+                            {
+                                PropertyNameCaseInsensitive = true,
+                                PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+                            });
+                    }
+                    catch (JsonException)
+                    {
+                        return "Plano inválido: não foi possível interpretar os dados enviados.";
+                    }
+
+                    if (plan is null || !plan.IsValid())
+                        return "Plano inválido ou incompleto. Nenhuma alteração foi realizada.";
+
+                    var displayedTests = plan.TestSteps.ToList();
+                    displayedTests.Insert(0, $"Estratégia: {plan.TestStrategy}");
+
+                    bool approved = _permissionManager.RequestPlanApproval(
+                        $"{plan.Objective}\nContexto: {plan.ProjectContext}",
+                        plan.ImplementationSteps,
+                        plan.VerificationSteps.Concat(plan.CompletionCriteria),
+                        displayedTests);
+
+                    if (!approved)
+                        return "Plano rejeitado ou cancelado. Nenhuma alteração foi realizada.";
+
+                    planApproved = true;
+
+                    messages.Add(new ChatMessage
+                    {
+                        Role = "tool",
+                        ToolCallId = call.Id,
+                        Content = "Plano aprovado pelo usuário. Siga as etapas e os critérios aprovados."
+                    });
+
+                    for (int remaining = callIndex + 1;
+                         remaining < response.ToolCalls.Count;
+                         remaining++)
+                    {
+                        messages.Add(new ChatMessage
+                        {
+                            Role = "tool",
+                            ToolCallId = response.ToolCalls[remaining].Id,
+                            Content = "Não executada. O modelo deverá reavaliar a solicitação após a aprovação do plano."
+                        });
+                    }
+
+                    break;
+                }
+
                 bool isMutation = IsMutationTool(call.Name);
+
+                if (isMutation && !planApproved)
+                {
+                    messages.Add(new ChatMessage
+                    {
+                        Role = "tool",
+                        ToolCallId = call.Id,
+                        Content = "ALTERAÇÃO BLOQUEADA: apresente primeiro um plano usando submit_plan e aguarde a aprovação humana."
+                    });
+
+                    for (int remaining = callIndex + 1;
+                         remaining < response.ToolCalls.Count;
+                         remaining++)
+                    {
+                        messages.Add(new ChatMessage
+                        {
+                            Role = "tool",
+                            ToolCallId = response.ToolCalls[remaining].Id,
+                            Content = "Não executada. O modelo deverá reavaliar a solicitação."
+                        });
+                    }
+
+                    break;
+                }
 
                 if (isMutation)
                     _fileTools.ResetPermissionStatus();
 
                 string result;
+                string progressMessage = GetToolProgressMessage(call);
+
 
                 try
                 {
-                    result = await ExecuteToolAsync(call);
+                    if (isMutation)
+                    {
+                        // Não anima durante operações que solicitam autorização.
+                        result = await ExecuteToolAsync(call);
+                    }
+                    else
+                    {
+                        using (new ThinkingIndicator(progressMessage))
+                        {
+                            result = await ExecuteToolAsync(call);
+                        }
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -246,7 +385,40 @@ public class AgentLoop
             }
         }
 
-        return "Limite de iterações atingido. Nenhuma alteração adicional foi executada.";
+    }
+
+    private static string GetToolProgressMessage(ToolCall call)
+    {
+        JsonElement args = call.Arguments;
+
+        string path = args.TryGetProperty("path", out JsonElement pathValue) &&
+                      pathValue.ValueKind == JsonValueKind.String
+            ? pathValue.GetString() ?? ""
+            : "";
+
+        return call.Name switch
+        {
+            "create_file" => $"Criando arquivo: {path}",
+            "read_file" => $"Lendo arquivo: {path}",
+            "edit_file" => $"Analisando alteração do arquivo: {path}",
+            "delete_file" => $"Preparando exclusão do arquivo: {path}",
+            "rename_file" => $"Renomeando arquivo: {path}",
+            "copy_file" => "Copiando arquivo",
+            "move_file" => "Movendo arquivo",
+            "file_exists" => $"Verificando arquivo: {path}",
+            "search_in_files" => "Pesquisando nos arquivos do projeto",
+            "get_file_info" => $"Obtendo informações: {path}",
+            "create_directory" => $"Criando pasta: {path}",
+            "list_directory" => $"Listando pasta: {path}",
+            "delete_directory" => $"Preparando exclusão da pasta: {path}",
+            "rename_directory" => $"Renomeando pasta: {path}",
+            "move_directory" => "Movendo pasta",
+            "directory_exists" => $"Verificando pasta: {path}",
+            "get_directory_tree" => "Analisando estrutura de diretórios",
+            "run_command" => "Processando comando solicitado",
+            "analyze_project" => "Analisando estrutura do projeto",
+            _ => $"Executando ferramenta: {call.Name}"
+        };
     }
 
     private static bool IsMutationTool(string name)
@@ -427,29 +599,15 @@ public class AgentLoop
                     GetOptionalString(args, "path"));
 
             case "run_command":
-                string executable = GetString(args, "executable");
-
-                if (!args.TryGetProperty(
-                    "arguments", out JsonElement argumentsElement) ||
-                    argumentsElement.ValueKind != JsonValueKind.Array)
-                    throw new ArgumentException("Lista de argumentos inválida.");
-
-                var commandArguments = new List<string>();
-
-                foreach (JsonElement argument in argumentsElement.EnumerateArray())
-                {
-                    if (argument.ValueKind != JsonValueKind.String)
-                        throw new ArgumentException("Argumento inválido.");
-
-                    commandArguments.Add(argument.GetString() ?? "");
-                }
-
-                return await _terminalTools.RunAsync(
-                    executable,
-                    commandArguments);
+                return "Execução de comandos externos desativada. Nenhum comando foi executado.";
 
             case "analyze_project":
-                return _projectDetector.AnalyzeProject();
+                return JsonSerializer.Serialize(
+                    _projectDetector.AnalyzeProjectDetails(),
+                    new JsonSerializerOptions
+                    {
+                        WriteIndented = true
+                    });
 
             default:
                 return $"Ferramenta desconhecida: {call.Name}";

@@ -17,6 +17,8 @@ public static class AiModelMenu
         "Modelos cadastrados",
         "Adicionar modelo",
         "Ativar modelo",
+        "Rotas automáticas",
+        "Estratégia de roteamento",
         "Remover modelo",
         "Voltar"
     };
@@ -29,7 +31,7 @@ public static class AiModelMenu
                 "GERENCIAMENTO DE IA",
                 MainOptions);
 
-            if (selected < 0 || selected == 4)
+            if (selected < 0 || selected == 6)
                 return;
 
             switch (selected)
@@ -50,6 +52,16 @@ public static class AiModelMenu
                     break;
 
                 case 3:
+                    await ManageRoutesAsync(repository);
+                    Pause();
+                    break;
+
+                case 4:
+                    await ManageRoutingStrategyAsync(repository);
+                    Pause();
+                    break;
+
+                case 5:
                     await RemoveModelAsync(repository);
                     Pause();
                     break;
@@ -160,7 +172,9 @@ public static class AiModelMenu
             new[]
             {
                 "Cloudflare Workers AI",
-                "Ollama"
+                "Ollama",
+                "OpenAI Compatible API",
+                "Google Gemini"
             });
 
         if (selected < 0)
@@ -185,7 +199,7 @@ public static class AiModelMenu
 
             defaultModel = "@cf/zai-org/glm-4.7-flash";
         }
-        else
+        else if (selected == 1)
         {
             providerType = "ollama";
             providerName = "Ollama";
@@ -197,6 +211,35 @@ public static class AiModelMenu
                 baseUrl = "http://127.0.0.1:11434";
 
             defaultModel = "qwen2.5-coder:3b";
+        }
+        else if (selected == 2)
+        {
+            providerType = "openai-compatible";
+            providerName = "OpenAI Compatible API";
+
+            Console.Write("  Nome do provedor: ");
+            providerName = Console.ReadLine()?.Trim() ?? "";
+
+            Console.Write("  Endpoint base: ");
+            baseUrl = Console.ReadLine()?.Trim() ?? "";
+
+            Console.Write("  API Key: ");
+            apiKey = ReadSecret();
+
+            defaultModel = "nome-do-modelo";
+        }
+        else
+        {
+            providerType = "gemini";
+            providerName = "Google Gemini";
+
+            Console.Write("  Endpoint Gemini: ");
+            baseUrl = Console.ReadLine()?.Trim() ?? "";
+
+            Console.Write("  API Key: ");
+            apiKey = ReadSecret();
+
+            defaultModel = "gemini-flash-latest";
         }
 
         Console.Write($"  Identificador do modelo [{defaultModel}]: ");
@@ -226,10 +269,29 @@ public static class AiModelMenu
             return;
         }
 
-        if (providerType == "cloudflare" &&
+        if ((providerType == "cloudflare" ||
+             providerType == "openai-compatible" ||
+             providerType == "gemini") &&
             string.IsNullOrWhiteSpace(apiKey))
         {
-            Console.WriteLine("  API Token obrigatório.");
+            Console.WriteLine("  API Key obrigatória.");
+            return;
+        }
+
+        if (providerType == "openai-compatible" &&
+            (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var apiEndpoint) ||
+             (apiEndpoint.Scheme != Uri.UriSchemeHttp &&
+              apiEndpoint.Scheme != Uri.UriSchemeHttps)))
+        {
+            Console.WriteLine("  Endpoint inválido.");
+            return;
+        }
+
+        if (providerType == "gemini" &&
+            (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var geminiEndpoint) ||
+             geminiEndpoint.Scheme != Uri.UriSchemeHttps))
+        {
+            Console.WriteLine("  Endpoint Gemini inválido. Informe uma URL HTTPS.");
             return;
         }
 
@@ -271,8 +333,118 @@ public static class AiModelMenu
 
         await repository.SetActiveModelAsync(models[selected].Id);
 
+
+    }
+
+    private static async Task ManageRoutesAsync(
+        AiProviderRepository repository)
+    {
+        while (true)
+        {
+            var routes = await repository.GetModelRoutesAsync();
+
+            if (routes.Count == 0)
+            {
+                Console.WriteLine("  Nenhum modelo cadastrado.");
+                return;
+            }
+
+            var options = routes.Select(r =>
+                $"{(r.Enabled ? "●" : "○")} {r.Model.DisplayName} | " +
+                $"{(r.IsFree ? "GRATUITO" : "PAGO/NÃO DEFINIDO")} | " +
+                $"Prioridade {r.Priority}").ToArray();
+
+            int selected = SelectOption(
+                "ROTAS AUTOMÁTICAS",
+                options.Append("Voltar").ToArray());
+
+            if (selected < 0 || selected == routes.Count)
+                return;
+
+            var route = routes[selected];
+
+            int action = SelectOption(
+                $"CONFIGURAR — {route.Model.DisplayName}",
+                new[]
+                {
+                    $"Habilitar rota: {(route.Enabled ? "Sim" : "Não")}",
+                    $"Marcar como gratuito: {(route.IsFree ? "Sim" : "Não")}",
+                    $"Alterar prioridade: {route.Priority}",
+                    "Voltar"
+                });
+
+            if (action < 0 || action == 3)
+                continue;
+
+            bool enabled = route.Enabled;
+            bool isFree = route.IsFree;
+            int priority = route.Priority;
+
+            if (action == 0)
+                enabled = !enabled;
+
+            else if (action == 1)
+                isFree = !isFree;
+
+            else if (action == 2)
+            {
+                Console.Write("  Nova prioridade (1 = maior prioridade): ");
+
+                string input = Console.ReadLine()?.Trim() ?? "";
+
+                if (!int.TryParse(input, out priority) || priority < 1)
+                {
+                    Console.WriteLine("  Prioridade inválida.");
+                    continue;
+                }
+            }
+
+            await repository.SetModelRouteAsync(
+                route.Model.Id,
+                enabled,
+                priority,
+                isFree);
+
+
+        }
+    }
+
+    private static async Task ManageRoutingStrategyAsync(
+        AiProviderRepository repository)
+    {
+        string current = await repository.GetRoutingStrategyAsync();
+
+        string[] strategies = { "active", "free", "priority" };
+
+        string[] labels =
+        {
+            "Modelo ativo primeiro",
+            "Priorizar modelos gratuitos",
+            "Priorizar menor número de prioridade"
+        };
+
+        int currentIndex = Array.IndexOf(strategies, current);
+
+        if (currentIndex < 0)
+            currentIndex = 0;
+
+        var options = labels
+            .Select((label, index) =>
+                $"{(index == currentIndex ? "●" : "○")} {label}")
+            .Append("Voltar")
+            .ToArray();
+
+        int selected = SelectOption(
+            "ESTRATÉGIA DE ROTEAMENTO",
+            options);
+
+        if (selected < 0 || selected >= strategies.Length)
+            return;
+
+        await repository.SetRoutingStrategyAsync(strategies[selected]);
+
         Console.WriteLine(
-            $"  {Green}Modelo {models[selected].DisplayName} ativado.{Reset}");
+            $"  {Green}Estratégia atualizada: {labels[selected]}.{Reset}");
     }
 
     private static async Task RemoveModelAsync(
@@ -344,9 +516,6 @@ public static class AiModelMenu
 
     private static void Pause()
     {
-        Console.WriteLine();
-        Console.Write($"  {Gray}Pressione qualquer tecla para continuar...{Reset}");
         Console.ReadKey(true);
-        Console.WriteLine("\n");
     }
 }

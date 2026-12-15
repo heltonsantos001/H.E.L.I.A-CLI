@@ -1,3 +1,5 @@
+using HeltonAgent.AI.Repositories;
+
 namespace HeltonAgent.UI;
 
 public sealed class PromptReader : IDisposable
@@ -12,7 +14,35 @@ public sealed class PromptReader : IDisposable
     private const string ClearBelow = "\u001b[J";
 
     private const int VisibleSuggestions = 5;
-    private const string ModelInfo = "Helia · GLM-4.7-Flash";
+    private readonly AiProviderRepository _repository;
+
+    public PromptReader(AiProviderRepository repository)
+    {
+        _repository = repository;
+    }
+
+    private async Task<string> GetModelInfoAsync()
+    {
+        try
+        {
+            int? id = await _repository.GetLastUsedModelIdAsync();
+            id ??= await _repository.GetActiveModelIdAsync();
+
+            if (id is null)
+                return "Helia · Nenhum modelo ativo";
+
+            var model = await _repository.GetModelAsync(id.Value);
+
+            if (model is null)
+                return "Helia · Modelo não encontrado";
+
+            return $"Helia · {model.DisplayName}";
+        }
+        catch
+        {
+            return "Helia · Modelo indisponível";
+        }
+    }
 
     private readonly (string Command, string Description)[] commands =
     {
@@ -36,13 +66,9 @@ public sealed class PromptReader : IDisposable
         string input = "";
         int selected = 0;
 
-        Console.WriteLine();
-        Console.Write($"{Gray}{ModelInfo}{Reset}");
-        Console.WriteLine();
-        Console.Write($"{Gray}{new string('─', Math.Max(20, Console.WindowWidth - 1))}{Reset}");
-        Console.WriteLine();
+        string modelInfo = GetModelInfoAsync().GetAwaiter().GetResult();
 
-        DrawInterface(input, selected);
+        DrawInterface(input, selected, modelInfo);
 
         while (true)
         {
@@ -59,13 +85,13 @@ public sealed class PromptReader : IDisposable
                     input = matches[selected].Command;
                     input = AddArgumentSpace(input);
                     selected = 0;
-                    DrawInterface(input, selected);
+                    DrawInterface(input, selected, modelInfo);
                     continue;
                 }
 
                 ClearCurrentInterface();
 
-                Console.Write($"{Blue}>{Reset} {White}{input}{Reset}");
+                Console.Write($"{Blue}>{Reset} {Purple}{input}{Reset}");
                 Console.WriteLine();
 
                 return input;
@@ -83,7 +109,7 @@ public sealed class PromptReader : IDisposable
                         : (selected - 1 + matches.Count) % matches.Count;
                 }
 
-                DrawInterface(input, selected);
+                DrawInterface(input, selected, modelInfo);
                 continue;
             }
 
@@ -95,7 +121,7 @@ public sealed class PromptReader : IDisposable
                 {
                     input = AddArgumentSpace(matches[selected].Command);
                     selected = 0;
-                    DrawInterface(input, selected);
+                    DrawInterface(input, selected, modelInfo);
                 }
 
                 continue;
@@ -107,7 +133,7 @@ public sealed class PromptReader : IDisposable
                 {
                     input = input[..^1];
                     selected = 0;
-                    DrawInterface(input, selected);
+                    DrawInterface(input, selected, modelInfo);
                 }
 
                 continue;
@@ -117,7 +143,7 @@ public sealed class PromptReader : IDisposable
             {
                 input = "";
                 selected = 0;
-                DrawInterface(input, selected);
+                DrawInterface(input, selected, modelInfo);
                 continue;
             }
 
@@ -125,7 +151,7 @@ public sealed class PromptReader : IDisposable
             {
                 input += key.KeyChar;
                 selected = 0;
-                DrawInterface(input, selected);
+                DrawInterface(input, selected, modelInfo);
             }
         }
     }
@@ -209,7 +235,7 @@ public sealed class PromptReader : IDisposable
             .ToList();
     }
 
-    private void DrawInterface(string input, int selected)
+    private void DrawInterface(string input, int selected, string modelInfo)
     {
         if (interfaceDrawn)
         {
@@ -218,10 +244,9 @@ public sealed class PromptReader : IDisposable
             Console.Write(ClearBelow);
         }
 
-        Console.Write($"{Blue}>{Reset} {White}{input}{Reset}");
+        Console.Write($"{Blue}>{Reset} {Purple}{input}{Reset}");
 
         var matches = GetMatches(input);
-
         int renderedLines = 0;
 
         if (matches.Count > 0)
@@ -236,7 +261,6 @@ public sealed class PromptReader : IDisposable
 
             Console.WriteLine();
             Console.WriteLine();
-
             renderedLines += 2;
 
             int moreAbove = startIndex;
@@ -292,17 +316,16 @@ public sealed class PromptReader : IDisposable
             renderedLines++;
         }
 
-        if (renderedLines > 0)
-        {
-            Console.Write($"\u001b[{renderedLines}A");
-            Console.Write("\r");
-            Console.Write($"\u001b[{input.Length + 2}C");
-        }
-        else
-        {
-            Console.Write("\r");
-            Console.Write($"\u001b[{input.Length + 2}C");
-        }
+        Console.WriteLine();
+        renderedLines++;
+
+        Console.Write($"{Gray}{new string('─', Math.Max(20, Console.WindowWidth - 1))}{Reset}");
+        Console.WriteLine();
+        Console.Write($"{Gray}{modelInfo}{Reset}");
+
+        Console.Write($"\u001b[{renderedLines + 1}A");
+        Console.Write("\r");
+        Console.Write($"\u001b[{input.Length + 2}C");
 
         interfaceDrawn = true;
     }

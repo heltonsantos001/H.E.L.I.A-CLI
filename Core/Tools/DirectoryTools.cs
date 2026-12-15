@@ -28,9 +28,10 @@ public class DirectoryTools
 
         EnsureParentExists(fullPath);
 
-        Console.WriteLine($"\nCriar pasta: {path}");
-
-        if (!_permissions.RequestPermission("Criar pasta", new[] { path }))
+        if (!_permissions.RequestPermission(
+            "Criar pasta",
+            new[] { path },
+            new[] { "A pasta será criada no workspace." }))
             return false;
 
         Directory.CreateDirectory(fullPath);
@@ -85,19 +86,24 @@ public class DirectoryTools
 
         int itemCount = CountEntries(fullPath);
 
-        Console.WriteLine("\nEXCLUIR PASTA");
-        Console.WriteLine($"Pasta: {path}");
-        Console.WriteLine($"Itens que serão removidos: {itemCount}");
+        var preview = new List<string>
+        {
+            "CONTEÚDO QUE SERÁ REMOVIDO",
+            $"Total de itens: {itemCount}"
+        };
 
-        foreach (string item in GetPreviewEntries(fullPath, 30))
-            Console.WriteLine("- " + item);
+        preview.AddRange(
+            GetPreviewEntries(fullPath, 30).Select(item => "- " + item));
 
         if (itemCount > 30)
-            Console.WriteLine("... existem mais itens que não foram exibidos.");
+            preview.Add("... existem mais itens que não foram exibidos.");
 
-        Console.WriteLine("\nToda a pasta e seu conteúdo serão excluídos.");
+        preview.Add("Toda a pasta e seu conteúdo serão excluídos.");
 
-        if (!_permissions.RequestPermission("Excluir pasta e todo o seu conteúdo", new[] { path, $"Total de itens: {itemCount}" }))
+        if (!_permissions.RequestPermission(
+            "Excluir pasta e todo o seu conteúdo",
+            new[] { path },
+            preview))
             return false;
 
         Directory.Delete(fullPath, true);
@@ -142,11 +148,10 @@ public class DirectoryTools
             return false;
         }
 
-        Console.WriteLine("\nRENOMEAR PASTA");
-        Console.WriteLine($"De: {path}");
-        Console.WriteLine($"Para: {Path.GetRelativePath(_workspace.RootPath, destination)}");
-
-        if (!_permissions.RequestPermission("Renomear pasta", new[] { path, Path.GetRelativePath(_workspace.RootPath, destination) }))
+        if (!_permissions.RequestPermission(
+            "Renomear pasta",
+            new[] { path, Path.GetRelativePath(_workspace.RootPath, destination) },
+            new[] { "A pasta será renomeada." }))
             return false;
 
         Directory.Move(fullPath, destination);
@@ -193,11 +198,10 @@ public class DirectoryTools
 
         ValidateDirectoryTree(source);
 
-        Console.WriteLine("\nMOVER PASTA");
-        Console.WriteLine($"De: {sourcePath}");
-        Console.WriteLine($"Para: {destinationPath}");
-
-        if (!_permissions.RequestPermission("Mover pasta", new[] { sourcePath, destinationPath }))
+        if (!_permissions.RequestPermission(
+            "Mover pasta",
+            new[] { sourcePath, destinationPath },
+            new[] { "A pasta será movida para o destino informado." }))
             return false;
 
         Directory.Move(source, destination);

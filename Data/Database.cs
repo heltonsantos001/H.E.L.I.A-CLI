@@ -81,6 +81,17 @@ public class Database
                 SettingValue TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS AiModelRoutes (
+                ModelId INTEGER PRIMARY KEY,
+                Enabled INTEGER NOT NULL DEFAULT 0,
+                Priority INTEGER NOT NULL DEFAULT 100,
+                IsFree INTEGER NOT NULL DEFAULT 0,
+
+                FOREIGN KEY (ModelId)
+                    REFERENCES AiModels(Id)
+                    ON DELETE CASCADE
+            );
+
             CREATE INDEX IF NOT EXISTS IX_AiModels_ProviderId
             ON AiModels(ProviderId);
             """;

@@ -1,9 +1,17 @@
+using System.Diagnostics;
+
 namespace HeltonAgent.UI;
 
 public sealed class ThinkingIndicator : IDisposable
 {
     private readonly CancellationTokenSource _cancellation = new();
     private readonly Task _animation;
+    private readonly object _lock = new();
+    private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
+    private const int MinimumDisplayMilliseconds = 1500;
+
+    private string _message;
+    private bool _disposed;
 
     private static readonly string[] Frames =
     {
@@ -14,10 +22,22 @@ public sealed class ThinkingIndicator : IDisposable
 
     public ThinkingIndicator(string message = "Helia está processando")
     {
-        _animation = AnimateAsync(message);
+        _message = message;
+        _animation = AnimateAsync();
     }
 
-    private async Task AnimateAsync(string message)
+    public void Update(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message) || _disposed)
+            return;
+
+        lock (_lock)
+        {
+            _message = message.Replace("\r", " ").Replace("\n", " ");
+        }
+    }
+
+    private async Task AnimateAsync()
     {
         int frame = 0;
 
@@ -25,7 +45,16 @@ public sealed class ThinkingIndicator : IDisposable
         {
             while (!_cancellation.Token.IsCancellationRequested)
             {
-                Console.Write($"\r  \u001b[38;5;141m{Frames[frame]} {message}...\u001b[0m");
+                string message;
+
+                lock (_lock)
+                {
+                    message = _message;
+                }
+
+                Console.Write(
+                    $"\r\u001b[2K  \u001b[38;5;255m{Frames[frame]} {message}...\u001b[0m"
+                );
 
                 frame = (frame + 1) % Frames.Length;
 
@@ -39,6 +68,17 @@ public sealed class ThinkingIndicator : IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+
+        int remaining = MinimumDisplayMilliseconds -
+            (int)_stopwatch.ElapsedMilliseconds;
+
+        if (remaining > 0)
+            Task.Delay(remaining).GetAwaiter().GetResult();
+
         _cancellation.Cancel();
 
         try
@@ -49,8 +89,7 @@ public sealed class ThinkingIndicator : IDisposable
         {
         }
 
-        Console.Write("\r" + new string(' ', 60) + "\r");
-
+        Console.Write("\r\u001b[2K");
         _cancellation.Dispose();
     }
 }
