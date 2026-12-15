@@ -1,0 +1,15 @@
+# .NET
+bin/
+obj/
+
+# IDEs
+.vs/
+.idea/
+.vscode/
+
+# User files
+*.user
+*.suo
+
+# Logs
+*.log
